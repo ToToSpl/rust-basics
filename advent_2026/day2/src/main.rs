@@ -1,9 +1,9 @@
-use std::fs;
+use std::{cmp::Ordering, collections::HashMap, fs};
 
 const INPUT: &str = "input.txt";
 // const INPUT: &str = "input.test.txt";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Color {
     Red = 0,
     Orange = 1,
@@ -14,16 +14,14 @@ enum Color {
 }
 
 impl Color {
-    fn distance(&self, other: &Self) -> usize {
-        let a = *self as usize;
-        let b = *other as usize;
+    fn distance(self, other: Self) -> usize {
+        let a = self as usize;
+        let b = other as usize;
 
-        if a == b {
-            6
-        } else if a < b {
-            b - a
-        } else {
-            6 - (a - b)
+        match a.cmp(&b) {
+            Ordering::Equal => 6,
+            Ordering::Less => b - a,
+            Ordering::Greater => 6 - (a - b),
         }
     }
 }
@@ -44,10 +42,6 @@ impl TryFrom<char> for Color {
     }
 }
 
-fn calculate_distance(colors: &[Color]) -> usize {
-    colors.windows(2).map(|arr| arr[0].distance(&arr[1])).sum()
-}
-
 fn task1() {
     let mut colors = vec![Color::Red];
 
@@ -57,32 +51,38 @@ fn task1() {
         .map_while(|c| c.try_into().ok())
         .for_each(|c| colors.push(c));
 
-    println!("task1: {}", calculate_distance(&colors));
+    let distance: usize = colors.windows(2).map(|arr| arr[0].distance(arr[1])).sum();
+
+    println!("task1: {distance}");
 }
 
 fn task2() {
-    let mut colors_to_sort: Vec<Option<Color>> = fs::read_to_string(INPUT)
+    let mut colors_bin: HashMap<Color, usize> = HashMap::new();
+    fs::read_to_string(INPUT)
         .unwrap()
         .chars()
         .map_while(|c| c.try_into().ok())
-        .map(Some)
-        .collect();
+        .for_each(|c| {
+            *colors_bin.entry(c).or_insert(0) += 1;
+        });
 
     let mut current_col = Color::Red;
-    let mut colors = vec![Color::Red];
+    let mut distance: usize = 0;
 
-    while let Some((i, &m)) = colors_to_sort
-        .iter()
-        .enumerate()
-        .filter_map(|(i, c)| c.as_ref().map(|c| (i, c)))
-        .max_by_key(|(_, c)| current_col.distance(c))
+    while let Some(furthest_next) = colors_bin
+        .keys()
+        .max_by_key(|c| current_col.distance(**c))
+        .map(Color::to_owned)
     {
-        colors_to_sort[i].take();
-        colors.push(m);
-        current_col = m;
+        let amount = colors_bin[&furthest_next];
+
+        distance += current_col.distance(furthest_next) + amount.saturating_sub(1) * 6;
+
+        colors_bin.remove(&furthest_next);
+        current_col = furthest_next;
     }
 
-    println!("task2: {}", calculate_distance(&colors));
+    println!("task2: {distance}");
 }
 
 fn main() {
