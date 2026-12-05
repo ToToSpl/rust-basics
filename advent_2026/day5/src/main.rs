@@ -2,8 +2,8 @@ use std::{collections::HashSet, fs};
 
 use regex::Regex;
 
-// const INPUT: &str = "input.txt";
-const INPUT: &str = "input.test.txt";
+const INPUT: &str = "input.txt";
+// const INPUT: &str = "input.test.txt";
 
 fn to_digits(mut num: usize) -> Vec<usize> {
     if num == 0 {
@@ -169,11 +169,52 @@ fn task1() {
     println!("task1: {s}");
 }
 
+fn comb_recur(
+    available_actions: &Vec<Action>,
+    map: &mut HashSet<usize>,
+    new_action: Action,
+    number: usize,
+) {
+    let Some(new_num) = new_action.apply(number) else {
+        return;
+    };
+
+    if new_num > 9999 {
+        return;
+    }
+
+    if map.contains(&new_num) {
+        return;
+    }
+
+    map.insert(new_num);
+
+    for a in available_actions {
+        comb_recur(available_actions, map, *a, new_num);
+    }
+}
+
 fn task2() {
-    println!("task2: {}", 0);
+    let mut actions: Vec<Action> = fs::read_to_string(INPUT)
+        .unwrap()
+        .split(' ')
+        .map(|s| s.try_into().unwrap())
+        .collect();
+
+    actions.push(Action::Stop);
+
+    let mut map: HashSet<usize> = HashSet::new();
+
+    for a in &actions {
+        comb_recur(&actions, &mut map, *a, 0);
+    }
+
+    let sum: usize = map.iter().sum();
+
+    println!("task2: {sum}");
 }
 
 fn main() {
     task1();
-    // task2();
+    task2();
 }
