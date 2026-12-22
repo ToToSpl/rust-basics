@@ -1,4 +1,7 @@
-use std::{collections::HashMap, fs};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+};
 
 const INPUT: &str = "input.txt";
 // const INPUT: &str = "input.test.txt";
@@ -103,22 +106,54 @@ fn backward_traverse(
     reverse_map: &mut HashMap<String, Location>,
     related: &HashMap<String, Vec<String>>,
     id: &str,
+    prev_id: &str,
 ) {
+}
+
+struct Node {
+    id: String,
+    edges: HashMap<String, (i64, i64)>,
+    absolute_pos: Option<(i64, i64)>,
+    between: Option<(String, String)>,
+}
+
+impl Node {
+    fn default_id(id: String) -> Self {
+        Self {
+            id,
+            edges: HashMap::new(),
+            absolute_pos: None,
+            between: None,
+        }
+    }
 }
 
 fn task2() {
     let mut related_ids: HashMap<String, Vec<String>> = HashMap::new();
+    let mut nodes: HashMap<String, Node> = HashMap::new();
 
     let mut map: HashMap<String, Location> =
         HashMap::from_iter(fs::read_to_string(INPUT).unwrap().lines().map(|l| {
             let loc = Location::from_line(l);
 
             match &loc.instruction {
-                Instruction::Relative(_, _, a) => {
+                Instruction::Relative(x, y, a) => {
                     related_ids
                         .entry(a.clone())
                         .or_default()
                         .push(loc.id.clone());
+
+                    nodes
+                        .entry(loc.id.clone())
+                        .or_insert(Node::default_id(loc.id.clone()))
+                        .edges
+                        .insert(a.clone(), (*x, *y));
+
+                    nodes
+                        .entry(a.clone())
+                        .or_insert(Node::default_id(a.clone()))
+                        .edges
+                        .insert(loc.id.clone(), (-*x, -*y));
                 }
                 Instruction::Between(a, b) => {
                     related_ids
@@ -129,8 +164,18 @@ fn task2() {
                         .entry(b.clone())
                         .or_default()
                         .push(loc.id.clone());
+
+                    nodes
+                        .entry(loc.id.clone())
+                        .or_insert(Node::default_id(loc.id.clone()))
+                        .between = Some((a.clone(), b.clone()));
                 }
-                Instruction::Direct(_, _) => {}
+                Instruction::Direct(x, y) => {
+                    nodes
+                        .entry(loc.id.clone())
+                        .or_insert(Node::default_id(loc.id.clone()))
+                        .absolute_pos = Some((*x, *y));
+                }
             }
 
             (loc.id.clone(), loc)
@@ -140,17 +185,77 @@ fn task2() {
     {
         let keys = map.keys().cloned().collect::<Vec<_>>();
         for k in keys {
-            find_location(&mut map, &k);
+            if let Some(pos) = find_location(&mut map, &k) {
+                nodes
+                    .entry(k.clone())
+                    .or_insert(Node::default_id(k.clone()))
+                    .absolute_pos = Some(pos);
+            }
         }
     }
 
-    // let giant_x = find_location(&mut map, "X");
+    // for n in nodes.values() {
+    //     println!("{:}\t{:?}\t{:?}", n.id, n.absolute_pos, n.edges);
+    // }
+
+    let mut checked_ids: HashSet<String> = HashSet::new();
+
+    let pos = recur_search("X", (0, 0), &nodes, &mut checked_ids, 0, 0);
+    println!("{pos:?}");
 
     // for (k, l) in related_ids {
     //     println!("{k}\t{l:?}");
     // }
 
     // println!("task2: {},{}", giant_x.0, giant_x.1);
+}
+
+fn recur_search(
+    current: &str,
+    relative_pos: (i64, i64),
+    nodes: &HashMap<String, Node>,
+    checked: &mut HashSet<String>,
+    depth: u32,
+    subdepth: u32,
+) -> Option<(i64, i64)> {
+    if checked.contains(current) {
+        return None;
+    }
+
+    checked.insert(current.to_string());
+
+    println!("{subdepth} {depth} {current}");
+
+    let node = nodes.get(current)?;
+
+    if let Some(pos) = node.absolute_pos {
+        return Some((pos.0 - relative_pos.0, pos.1 - relative_pos.1));
+    }
+
+    if let Some((a, b)) = &node.between
+        && let Some(pos_a) = recur_search(a, (0, 0), nodes, checked, 0, subdepth + 1)
+        && let Some(pos_b) = recur_search(b, (0, 0), nodes, checked, 0, subdepth + 1)
+    {
+        return Some((
+            ((pos_a.0 + pos_b.0) / 2) - relative_pos.0,
+            ((pos_a.1 + pos_b.1) / 2) - relative_pos.1,
+        ));
+    }
+
+    for e in &node.edges {
+        if let Some(pos) = recur_search(
+            e.0,
+            (relative_pos.0 + e.1.0, relative_pos.1 + e.1.1),
+            nodes,
+            checked,
+            depth + 1,
+            subdepth,
+        ) {
+            return Some((pos.0 - relative_pos.0, pos.1 - relative_pos.1));
+        }
+    }
+
+    None
 }
 
 fn main() {
