@@ -1,3 +1,4 @@
+use nalgebra as na;
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -80,7 +81,7 @@ fn find_location(map: &mut HashMap<String, Location>, id: &str) -> Option<(i64, 
             let c1 = find_location(map, &a)?;
             let c2 = find_location(map, &b)?;
 
-            (c1.0 + (c2.0 - c1.0) / 2, c1.1 + (c2.1 - c1.1) / 2)
+            ((c1.0 + c2.0) / 2, (c1.1 + c2.1) / 2)
         }
     };
 
@@ -101,161 +102,108 @@ fn task1() {
     println!("task1: {},{}", shovel.0, shovel.1);
 }
 
-fn backward_traverse(
-    map: &HashMap<String, Location>,
-    reverse_map: &mut HashMap<String, Location>,
-    related: &HashMap<String, Vec<String>>,
-    id: &str,
-    prev_id: &str,
-) {
-}
-
-struct Node {
-    id: String,
-    edges: HashMap<String, (i64, i64)>,
-    absolute_pos: Option<(i64, i64)>,
-    between: Option<(String, String)>,
-}
-
-impl Node {
-    fn default_id(id: String) -> Self {
-        Self {
-            id,
-            edges: HashMap::new(),
-            absolute_pos: None,
-            between: None,
-        }
-    }
-}
-
 fn task2() {
-    let mut related_ids: HashMap<String, Vec<String>> = HashMap::new();
-    let mut nodes: HashMap<String, Node> = HashMap::new();
+    let locations: Vec<_> = fs::read_to_string(INPUT)
+        .unwrap()
+        .lines()
+        .map(Location::from_line)
+        .collect();
 
-    let mut map: HashMap<String, Location> =
-        HashMap::from_iter(fs::read_to_string(INPUT).unwrap().lines().map(|l| {
-            let loc = Location::from_line(l);
-
-            match &loc.instruction {
-                Instruction::Relative(x, y, a) => {
-                    related_ids
-                        .entry(a.clone())
-                        .or_default()
-                        .push(loc.id.clone());
-
-                    nodes
-                        .entry(loc.id.clone())
-                        .or_insert(Node::default_id(loc.id.clone()))
-                        .edges
-                        .insert(a.clone(), (*x, *y));
-
-                    nodes
-                        .entry(a.clone())
-                        .or_insert(Node::default_id(a.clone()))
-                        .edges
-                        .insert(loc.id.clone(), (-*x, -*y));
+    let ids_to_vec: HashMap<String, usize> = {
+        let mut ids = HashSet::new();
+        for l in &locations {
+            ids.insert(l.id.clone());
+            match &l.instruction {
+                Instruction::Direct(_, _) => {}
+                Instruction::Relative(_, _, o) => {
+                    ids.insert(o.clone());
                 }
                 Instruction::Between(a, b) => {
-                    related_ids
-                        .entry(a.clone())
-                        .or_default()
-                        .push(loc.id.clone());
-                    related_ids
-                        .entry(b.clone())
-                        .or_default()
-                        .push(loc.id.clone());
-
-                    nodes
-                        .entry(loc.id.clone())
-                        .or_insert(Node::default_id(loc.id.clone()))
-                        .between = Some((a.clone(), b.clone()));
-                }
-                Instruction::Direct(x, y) => {
-                    nodes
-                        .entry(loc.id.clone())
-                        .or_insert(Node::default_id(loc.id.clone()))
-                        .absolute_pos = Some((*x, *y));
+                    ids.insert(a.clone());
+                    ids.insert(b.clone());
                 }
             }
+        }
 
-            (loc.id.clone(), loc)
-        }));
+        HashMap::from_iter(
+            ids.iter()
+                .enumerate()
+                .map(|(index, id)| (id.clone(), index)),
+        )
+    };
 
-    // try to find as many coordinates as possible
-    {
-        let keys = map.keys().cloned().collect::<Vec<_>>();
-        for k in keys {
-            if let Some(pos) = find_location(&mut map, &k) {
-                nodes
-                    .entry(k.clone())
-                    .or_insert(Node::default_id(k.clone()))
-                    .absolute_pos = Some(pos);
+    macro_rules! id {
+        ($id:expr) => {
+            *ids_to_vec.get(&$id).unwrap()
+        };
+    }
+
+    let len = ids_to_vec.len();
+
+    let mut mat_a_x: Vec<Vec<f64>> = Vec::new();
+    let mut mat_a_y: Vec<Vec<f64>> = Vec::new();
+
+    let mut mat_b_x: Vec<f64> = Vec::new();
+    let mut mat_b_y: Vec<f64> = Vec::new();
+
+    for l in &locations {
+        let mut a_x = vec![0f64; len];
+        let mut a_y = vec![0f64; len];
+
+        let (b_x, b_y) = match &l.instruction {
+            Instruction::Direct(x, y) => {
+                a_x[id!(l.id)] = 1.0;
+                a_y[id!(l.id)] = 1.0;
+
+                (*x as f64, *y as f64)
             }
-        }
+            Instruction::Relative(x, y, o) => {
+                a_x[id!(l.id)] = 1.0;
+                a_x[id!(*o)] = -1.0;
+
+                a_y[id!(l.id)] = 1.0;
+                a_y[id!(*o)] = -1.0;
+
+                (*x as f64, *y as f64)
+            }
+            Instruction::Between(a, b) => {
+                a_x[id!(*a)] = 1.0;
+                a_x[id!(*b)] = 1.0;
+                a_x[id!(*l.id)] = -2.0;
+
+                a_y[id!(*a)] = 1.0;
+                a_y[id!(*b)] = 1.0;
+                a_y[id!(*l.id)] = -2.0;
+
+                (0.0, 0.0)
+            }
+        };
+
+        mat_a_x.push(a_x);
+        mat_a_y.push(a_y);
+
+        mat_b_x.push(b_x);
+        mat_b_y.push(b_y);
     }
 
-    // for n in nodes.values() {
-    //     println!("{:}\t{:?}\t{:?}", n.id, n.absolute_pos, n.edges);
-    // }
+    let mat_a_x = na::DMatrix::from_fn(mat_a_x.len(), mat_a_x[0].len(), |i, j| mat_a_x[i][j]);
+    let mat_a_y = na::DMatrix::from_fn(mat_a_y.len(), mat_a_y[0].len(), |i, j| mat_a_y[i][j]);
 
-    let mut checked_ids: HashSet<String> = HashSet::new();
+    let mat_b_x = na::DMatrix::from_fn(mat_b_x.len(), 1, |i, _j| mat_b_x[i]);
+    let mat_b_y = na::DMatrix::from_fn(mat_b_y.len(), 1, |i, _j| mat_b_y[i]);
 
-    let pos = recur_search("X", (0, 0), &nodes, &mut checked_ids, 0, 0);
-    println!("{pos:?}");
+    let svd_x = mat_a_x.svd(true, true);
+    let x_x = svd_x.solve(&mat_b_x, 1e-6).unwrap();
 
-    // for (k, l) in related_ids {
-    //     println!("{k}\t{l:?}");
-    // }
+    let svd_y = mat_a_y.svd(true, true);
+    let x_y = svd_y.solve(&mat_b_y, 1e-6).unwrap();
 
-    // println!("task2: {},{}", giant_x.0, giant_x.1);
-}
+    let giant_x = (
+        x_x[id!("X".to_string())].round() as i64,
+        x_y[id!("X".to_string())].round() as i64,
+    );
 
-fn recur_search(
-    current: &str,
-    relative_pos: (i64, i64),
-    nodes: &HashMap<String, Node>,
-    checked: &mut HashSet<String>,
-    depth: u32,
-    subdepth: u32,
-) -> Option<(i64, i64)> {
-    if checked.contains(current) {
-        return None;
-    }
-
-    checked.insert(current.to_string());
-
-    println!("{subdepth} {depth} {current}");
-
-    let node = nodes.get(current)?;
-
-    if let Some(pos) = node.absolute_pos {
-        return Some((pos.0 - relative_pos.0, pos.1 - relative_pos.1));
-    }
-
-    if let Some((a, b)) = &node.between
-        && let Some(pos_a) = recur_search(a, (0, 0), nodes, checked, 0, subdepth + 1)
-        && let Some(pos_b) = recur_search(b, (0, 0), nodes, checked, 0, subdepth + 1)
-    {
-        return Some((
-            ((pos_a.0 + pos_b.0) / 2) - relative_pos.0,
-            ((pos_a.1 + pos_b.1) / 2) - relative_pos.1,
-        ));
-    }
-
-    for e in &node.edges {
-        if let Some(pos) = recur_search(
-            e.0,
-            (relative_pos.0 + e.1.0, relative_pos.1 + e.1.1),
-            nodes,
-            checked,
-            depth + 1,
-            subdepth,
-        ) {
-            return Some((pos.0 - relative_pos.0, pos.1 - relative_pos.1));
-        }
-    }
-
-    None
+    println!("task2: {},{}", giant_x.0, giant_x.1);
 }
 
 fn main() {
