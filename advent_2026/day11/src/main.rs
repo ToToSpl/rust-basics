@@ -16,6 +16,21 @@ impl Operation {
             Operation::Sub(x) => i64::saturating_sub(*x, acc),
         }
     }
+
+    // returns value that should be in acc to produce `new_acc` with this operation
+    fn perform_rev(&self, new_acc: i64) -> i64 {
+        match self {
+            Operation::Add(x) => i64::saturating_sub(new_acc, *x),
+            Operation::Sub(x) => i64::saturating_sub(*x, new_acc),
+        }
+    }
+
+    fn perform_rev_range(&self, new_acc: (i64, i64)) -> (i64, i64) {
+        let a = self.perform_rev(new_acc.0);
+        let b = self.perform_rev(new_acc.1);
+
+        if a < b { (a, b) } else { (b, a) }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -29,6 +44,31 @@ impl Condition {
         match self {
             Condition::GreaterThan(o) => acc > *o,
             Condition::LessThan(o) => acc < *o,
+        }
+    }
+
+    // first element in tuple is not affected range by condition
+    #[expect(clippy::type_complexity)]
+    fn splits_range(&self, acc: (i64, i64)) -> (Option<(i64, i64)>, Option<(i64, i64)>) {
+        match self {
+            Condition::GreaterThan(o) => {
+                if acc.0 <= *o && acc.1 > *o {
+                    (Some((acc.0, *o)), Some((*o + 1, acc.1)))
+                } else if acc.0 > *o {
+                    (None, Some(acc))
+                } else {
+                    (Some(acc), None)
+                }
+            }
+            Condition::LessThan(o) => {
+                if acc.0 < *o && acc.1 >= *o {
+                    (Some((*o, acc.1)), Some((acc.0, *o - 1)))
+                } else if acc.1 < *o {
+                    (None, Some(acc))
+                } else {
+                    (Some(acc), None)
+                }
+            }
         }
     }
 }
@@ -49,6 +89,23 @@ impl Instruction {
             }
         } else {
             self.op.perform(acc)
+        }
+    }
+
+    #[expect(clippy::type_complexity)]
+    fn execute_rev_range(&self, prev_acc: (i64, i64)) -> Option<((i64, i64), Option<(i64, i64)>)> {
+        if let Some(c) = self.cond {
+            let performed = self.op.perform_rev_range(prev_acc);
+
+            match (c.splits_range(prev_acc), c.splits_range(performed)) {
+                ((Some(p), _), (_, b)) => Some((p, b)),
+                ((None, Some(_)), (_, Some(p))) => Some((p, None)),
+                ((None, Some(_)), (Some(_), None)) => None,
+
+                _c => panic!("should not occur {_c:?}"),
+            }
+        } else {
+            Some((self.op.perform_rev_range(prev_acc), None))
         }
     }
 
@@ -77,6 +134,23 @@ impl Instruction {
     }
 }
 
+fn merge_ranges(mut ranges: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
+    ranges.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+
+    let mut merged: Vec<(i64, i64)> = Vec::with_capacity(ranges.len());
+
+    for (start, end) in ranges {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 + 1 => {
+                last.1 = last.1.max(end);
+            }
+            _ => merged.push((start, end)),
+        }
+    }
+
+    merged
+}
+
 fn task1() {
     let instr: Vec<_> = fs::read_to_string(INPUT)
         .unwrap()
@@ -100,58 +174,31 @@ fn task2() {
         .map(Instruction::from_line)
         .collect();
 
-    let mut ranges: Vec<(i64, i64)> = vec![(i64::MIN, i64::MAX)];
+    let mut ranges = vec![(2026, 2026)];
 
-    for i in instr {
-        if let Some(c) = i.cond {
-            let mut new_ranges = Vec::new();
-
-            for r in &mut ranges {
-                match c {
-                    Condition::GreaterThan(o) => {
-                        if r.0 <= o && r.1 > o {
-                            let a = (r.0, o);
-                            let b = (o + 1, r.1);
-
-                            *r = a;
-                            new_ranges.push(b);
-                        }
-                    }
-                    Condition::LessThan(o) => {
-                        if r.0 < o && r.1 >= o {
-                            let a = (r.0, o - 1);
-                            let b = (o, r.1);
-
-                            *r = a;
-                            new_ranges.push(b);
-                        }
-                    }
+    for ins in instr.into_iter().rev() {
+        let mut to_remove = Vec::new();
+        for i in 0..ranges.len() {
+            if let Some((next, maybe_next)) = ins.execute_rev_range(ranges[i]) {
+                ranges[i] = next;
+                if let Some(p) = maybe_next {
+                    ranges.push(p);
                 }
-            }
-
-            ranges.append(&mut new_ranges);
-        }
-
-        for r in &mut ranges {
-            let a = i.execute(r.0);
-            let b = i.execute(r.1);
-
-            if a < b {
-                *r = (a, b);
             } else {
-                *r = (b, a);
+                to_remove.push(i);
             }
         }
+
+        for (i, j) in to_remove.into_iter().enumerate() {
+            ranges.remove(j - i);
+        }
+
+        ranges = merge_ranges(ranges);
     }
 
-    // println!("{ranges:?}");
+    let amount: i64 = ranges.iter().map(|(s, e)| e - s + 1).sum();
 
-    let count = ranges
-        .iter()
-        .filter(|&(a, b)| *a <= 2026 && *b >= 2026)
-        .count();
-
-    println!("task2: {}", count);
+    println!("task2: {amount}");
 }
 
 fn main() {
